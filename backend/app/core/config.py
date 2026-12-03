@@ -140,7 +140,7 @@ class Settings(BaseSettings):
             return self.gemini_model.strip()
         model = (self.openai_chat_model or "").strip()
         if self._uses_gemini_key and (not model or model == "gpt-4o-mini"):
-            return "gemini-3.5-flash-lite"
+            return "gemini-2.5-flash"
         return model or "gpt-4o-mini"
 
     @property
@@ -149,7 +149,7 @@ class Settings(BaseSettings):
             return self.gemini_model.strip()
         model = (self.openai_vision_model or "").strip()
         if self._uses_gemini_key and (not model or model == "gpt-4o-mini"):
-            return "gemini-3.5-flash-lite"
+            return "gemini-2.5-flash"
         return model or "gpt-4o-mini"
 
     @property

@@ -135,8 +135,8 @@ export function ReportSummarizerPage() {
             onDragLeave={() => setDragging(false)}
             onDrop={handleDrop}
             className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-colors ${dragging
-                ? "border-medical-blue bg-blue-50/70"
-                : "border-blue-200 bg-slate-50/60 hover:border-medical-blue"
+              ? "border-medical-blue bg-blue-50/70"
+              : "border-blue-200 bg-slate-50/60 hover:border-medical-blue"
               }`}
           >
             <UploadCloud className="h-10 w-10 text-medical-blue" />
@@ -184,8 +184,8 @@ export function ReportSummarizerPage() {
                 <div
                   key={report.id}
                   className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${selectedReport?.id === report.id
-                      ? "border-medical-blue bg-blue-50/60"
-                      : "border-slate-100 hover:bg-slate-50"
+                    ? "border-medical-blue bg-blue-50/60"
+                    : "border-slate-100 hover:bg-slate-50"
                     }`}
                 >
                   <button

@@ -1,5 +1,6 @@
 """Server-side LLM and Vision AI integration service."""
 
+import asyncio
 import base64
 import json
 import logging
@@ -185,9 +186,14 @@ async def _call_gemini_native(
     temperature: float = 0.2,
     max_output_tokens: int = 3072,
 ) -> tuple[str, str]:
-    """Call native Google Gemini REST generateContent (supports inlineData PDF/image + JSON)."""
+    """Call native Google Gemini REST generateContent with automatic fallback on 404/429/5xx."""
     models_to_try = [model_name]
-    for fallback_m in ("gemini-2.5-flash", "gemini-3.5-flash-lite"):
+    for fallback_m in (
+        "gemini-2.5-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-latest",
+    ):
         if fallback_m not in models_to_try:
             models_to_try.append(fallback_m)
 
@@ -207,7 +213,7 @@ async def _call_gemini_native(
     last_err = ""
     last_status = 502
     async with httpx.AsyncClient(timeout=45.0) as client:
-        for candidate_model in models_to_try:
+        for idx, candidate_model in enumerate(models_to_try):
             url = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
                 f"{candidate_model}:generateContent?key={api_key}"
@@ -215,20 +221,23 @@ async def _call_gemini_native(
             try:
                 res = await client.post(url, json=payload)
             except Exception as exc:
+                last_err = str(exc)
+                last_status = 502
+                if idx < len(models_to_try) - 1:
+                    await asyncio.sleep(0.3)
+                    continue
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     detail=f"Failed to connect to Google Gemini API: {exc}",
                 ) from exc
 
-            if res.status_code == 404:
+            if res.status_code in {404, 429, 500, 502, 503, 504}:
                 last_err = res.text[:300]
-                last_status = 404
+                last_status = res.status_code
+                logger.warning("Gemini model %s returned %s; trying next fallback.", candidate_model, res.status_code)
+                if idx < len(models_to_try) - 1:
+                    await asyncio.sleep(0.35)
                 continue
-            if res.status_code == 429:
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=f"Google Gemini rate limit / quota exceeded: {res.text[:250]}",
-                )
             if res.status_code >= 400:
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
@@ -239,12 +248,21 @@ async def _call_gemini_native(
             parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
             text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
             if not text:
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail="Google Gemini returned an empty response.",
-                )
+                last_err = "Empty model response"
+                last_status = 502
+                continue
             return text, candidate_model
 
+    if last_status == 429:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Google Gemini rate limit / quota exceeded (429). Please retry shortly. {last_err}",
+        )
+    if last_status == 503:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google Gemini models are temporarily experiencing high demand (503). Please try again in a few seconds.",
+        )
     raise HTTPException(
         status_code=status.HTTP_502_BAD_GATEWAY,
         detail=f"Configured Gemini model unavailable ({last_status}): {last_err}",

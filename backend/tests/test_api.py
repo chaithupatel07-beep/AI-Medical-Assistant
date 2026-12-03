@@ -342,8 +342,8 @@ def test_gemini_api_key_autodetection_and_sanitization():
         assert settings.effective_api_key == "AIzaSyTestGeminiKey123"
         assert settings.effective_provider == "gemini"
         assert settings.effective_base_url == "https://generativelanguage.googleapis.com/v1beta/openai/"
-        assert settings.effective_chat_model == "gemini-3.5-flash-lite"
-        assert settings.effective_vision_model == "gemini-3.5-flash-lite"
+        assert settings.effective_chat_model == "gemini-2.5-flash"
+        assert settings.effective_vision_model == "gemini-2.5-flash"
     finally:
         settings.openai_api_key = orig_oai
         settings.gemini_api_key = orig_gem
@@ -627,6 +627,43 @@ def test_symptom_delete_gemini_model_override_and_account_deletion():
     del_acc = client.delete("/api/users/account", headers=headers)
     assert del_acc.status_code == 200
     assert client.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_gemini_503_high_demand_automatic_model_fallback():
+    import asyncio
+    import httpx
+    from app.services.ai_service import _call_gemini_native
+
+    calls = []
+
+    class MockClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def post(self, url, json=None):
+            calls.append(url)
+            if "gemini-3.5-flash-lite" in url:
+                return httpx.Response(503, json={"error": {"code": 503, "status": "UNAVAILABLE"}})
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Recovered educational reply"}]}}]},
+            )
+
+    with patch("app.services.ai_service.httpx.AsyncClient", return_value=MockClient()):
+        text, used_model = asyncio.run(
+            _call_gemini_native(
+                api_key="AIzaTest",
+                model_name="gemini-3.5-flash-lite",
+                system_instruction="sys",
+                contents=[{"role": "user", "parts": [{"text": "hi"}]}],
+            )
+        )
+    assert text == "Recovered educational reply"
+    assert used_model == "gemini-2.5-flash"
+    assert len(calls) == 2
 
 
 

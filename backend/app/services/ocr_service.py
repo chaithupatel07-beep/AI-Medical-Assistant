@@ -73,8 +73,9 @@ async def _extract_via_gemini_inline_data(raw_bytes: bytes, mime_type: str) -> s
     }
 
     models_to_try = [settings.effective_vision_model]
-    if "gemini-2.5-flash" not in models_to_try:
-        models_to_try.append("gemini-2.5-flash")
+    for fallback_m in ("gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-latest"):
+        if fallback_m not in models_to_try:
+            models_to_try.append(fallback_m)
 
     async with httpx.AsyncClient(timeout=40.0) as client:
         for model_name in models_to_try:
@@ -84,7 +85,7 @@ async def _extract_via_gemini_inline_data(raw_bytes: bytes, mime_type: str) -> s
             )
             try:
                 res = await client.post(url, json=payload)
-                if res.status_code == 404:
+                if res.status_code in {404, 429, 500, 502, 503, 504}:
                     continue
                 if res.status_code == 200:
                     data = res.json()
